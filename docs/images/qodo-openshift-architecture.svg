@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="372" viewBox="0 0 1040 372" role="img" aria-labelledby="title description">
+  <title id="title">Retail pull request review on Red Hat OpenShift</title>
+  <desc id="description">The Git provider sends a review webhook to Qodo. The Qodo review service loads the diff and active rule, calls a model through its AI gateway, and publishes findings to the change in the Git provider and the Qodo portal.</desc>
+  <rect width="1040" height="372" rx="14" fill="#ffffff"/>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+    <rect x="350" y="27" width="300" height="318" rx="14" fill="#fff8f7" stroke="#a72a22" stroke-width="2"/>
+    <text x="500" y="64" fill="#78251e" font-size="21" font-weight="bold">OpenShift project</text>
+
+    <rect x="24" y="117" width="186" height="96" rx="9" fill="#f2f5f9" stroke="#64748b" stroke-width="1.8"/>
+    <text x="117" y="158" fill="#182433" font-size="22" font-weight="bold">Git provider</text>
+    <text x="117" y="187" fill="#344252" font-size="17">Retail inventory PR</text>
+
+    <rect x="371" y="103" width="258" height="119" rx="9" fill="#ffffff" stroke="#a72a22" stroke-width="1.8"/>
+    <text x="500" y="145" fill="#241d1c" font-size="22" font-weight="bold">Qodo review service</text>
+    <text x="500" y="174" fill="#433a38" font-size="17">PR diff and team rule</text>
+    <text x="500" y="198" fill="#433a38" font-size="17">AI gateway</text>
+
+    <rect x="794" y="109" width="222" height="112" rx="9" fill="#f1f7f8" stroke="#38717a" stroke-width="1.8"/>
+    <text x="905" y="146" fill="#143a40" font-size="21" font-weight="bold">OpenShift AI</text>
+    <text x="905" y="174" fill="#30545b" font-size="17">Model endpoint</text>
+    <text x="905" y="199" fill="#30545b" font-size="16">MaaS or vLLM</text>
+
+    <g fill="none" stroke="#374151" stroke-width="2">
+      <path d="M210 144 H369"/>
+      <path d="M371 186 H212"/>
+      <path d="M629 144 H792"/>
+      <path d="M794 186 H631"/>
+      <path d="M500 222 V272"/>
+    </g>
+    <g fill="#374151">
+      <polygon points="358,138 370,144 358,150"/>
+      <polygon points="223,180 211,186 223,192"/>
+      <polygon points="781,138 793,144 781,150"/>
+      <polygon points="642,180 630,186 642,192"/>
+      <polygon points="494,261 500,273 506,261"/>
+    </g>
+    <g fill="#263240" font-size="16">
+      <text x="291" y="133">PR webhook</text>
+      <text x="291" y="207">PR findings</text>
+      <text x="711" y="133">Model request</text>
+      <text x="711" y="207">Response</text>
+      <text x="515" y="256" text-anchor="start">Findings</text>
+    </g>
+    <rect x="399" y="275" width="202" height="47" rx="8" fill="#fff" stroke="#a72a22" stroke-width="1.8"/>
+    <text x="500" y="305" fill="#241d1c" font-size="19" font-weight="bold">Qodo portal</text>
+  </g>
+</svg>

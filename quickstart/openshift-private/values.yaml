@@ -1,0 +1,250 @@
+# Qodo 7.32.8 private evaluation values for OpenShift project: qodo-eval
+# Private access option in QUICKSTART.md. Contains no credentials.
+# For another project name, replace every "qodo-eval" in this file.
+# Base install: bundled PostgreSQL (pgvector), Redis, RabbitMQ and local
+# Zitadel login. AI, Git, webhooks and corporate SSO stay off until later.
+
+global:
+  # Hostnames resolve inside the cluster to the private gateway below and,
+  # on your workstation, through the localhost tunnel.
+  baseDomain: qodo-eval.svc.cluster.local
+  ingress:
+    enabled: false
+    appHostname: qodo-app.qodo-eval.svc.cluster.local
+    apiHostname: qodo-api.qodo-eval.svc.cluster.local
+    portalApiHostname: qodo-portal-api.qodo-eval.svc.cluster.local
+    authHostname: qodo-auth.qodo-eval.svc.cluster.local
+    sdkHostname: qodo-sdk.qodo-eval.svc.cluster.local
+    gitHostname: qodo-webhooks.qodo-eval.svc.cluster.local
+  externalDatabase:
+    host: qodo-postgres
+    adminUser: postgres
+    sslMode: disable
+    existingSecret: qodo-db-admin
+
+postgres:
+  enabled: true
+
+# --- Remove the chart's fixed IDs so OpenShift assigns them from the project range.
+gitway:
+  podSecurityContext:
+    fsGroup: null
+gitway-router:
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+zitadel:
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+    fsGroup: null
+  env:
+    # New-install starter: generated first admin password, kept in qodo-zitadel-secrets.
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD:
+      valueFrom:
+        secretKeyRef:
+          name: qodo-zitadel-secrets
+          key: ZITADEL_INITIAL_ADMIN_PASSWORD
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME:
+      value: zitadel-admin
+    # Qodo rejects profile emails under .svc.cluster.local; use a private address.
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_ADDRESS:
+      value: admin@qodo-eval.internal
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_VERIFIED:
+      value: "true"
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED:
+      value: "true"
+
+# --- AI and Git workers: off for first login. Enable with your model and Git settings later.
+qar:
+  replicaCount: 0
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+    fsGroup: null
+pr-agent-litegit:
+  replicaCount: 0
+pr-agent-agentic:
+  replicaCount: 0
+litellm:
+  replicaCount: 0
+engine-indexer:
+  replicaCount: 0
+engine-retriever:
+  replicaCount: 0
+engine-pr-kn-consumer:
+  replicaCount: 0
+git-event-consumer:
+  replicaCount: 0
+
+platform:
+  env:
+    FEATURE_FLAG_ONBOARD_REPOS:
+      value: "true"
+    DYNACONF_LLM_GATEWAY__ENABLED:
+      value: "false"
+
+rabbitmq:
+  statefulSets:
+    # OpenShift's fsGroup handling widens the Erlang cookie's mode on restart,
+    # and RabbitMQ then refuses to start. Restore owner-only mode first.
+    command: ["/bin/sh", "-ec"]
+    args:
+      - |
+        cookie=/var/lib/rabbitmq/.erlang.cookie
+        test ! -L "$cookie"
+        if test -e "$cookie"; then
+          test -f "$cookie"
+          chmod 0600 "$cookie"
+        fi
+        exec /usr/local/bin/docker-entrypoint.sh rabbitmq-server
+    volumeClaimTemplates:
+      - metadata:
+          name: data
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 16Gi
+
+# --- Private HTTPS gateway, rendered by this release (no Route, no external DNS).
+portal:
+  extraObjects:
+    # TLS for the six hostnames. Helm generates it on first install and
+    # reuses it on upgrade. Pods trust the CA through custom-ca-cert.
+    # The CA private key is discarded after signing.
+    - |
+      {{- $ns := .Release.Namespace }}
+      {{- if ne $ns "qodo-eval" }}{{ fail (printf "this values.yaml was prepared for project qodo-eval, not %s" $ns) }}{{ end }}
+      {{- $names := list }}
+      {{- range list "qodo-app" "qodo-api" "qodo-portal-api" "qodo-auth" "qodo-sdk" "qodo-webhooks" }}
+      {{- $names = append $names (printf "%s.%s.svc.cluster.local" . $ns) }}
+      {{- end }}
+      {{- $tls := lookup "v1" "Secret" $ns "qodo-private-tls" }}
+      {{- $trust := lookup "v1" "Secret" $ns "custom-ca-cert" }}
+      {{- $crt := "" }}{{- $key := "" }}{{- $ca := "" }}
+      {{- if and $tls $trust }}
+      {{- $crt = index $tls.data "tls.crt" }}
+      {{- $key = index $tls.data "tls.key" }}
+      {{- $ca = index $trust.data "qodo-private-ca.pem" }}
+      {{- else }}
+      {{- $root := genCA (printf "Qodo private evaluation %s" $ns) 365 }}
+      {{- $leaf := genSignedCert (index $names 0) nil $names 365 $root }}
+      {{- $crt = $leaf.Cert | b64enc }}
+      {{- $key = $leaf.Key | b64enc }}
+      {{- $ca = $root.Cert | b64enc }}
+      {{- end }}
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: qodo-private-tls
+      type: kubernetes.io/tls
+      data:
+        tls.crt: {{ $crt }}
+        tls.key: {{ $key }}
+      ---
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: custom-ca-cert
+      type: Opaque
+      data:
+        qodo-private-ca.pem: {{ $ca }}
+    - apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: qodo-private-gateway
+      data:
+        envoy.yaml: |
+          static_resources:
+            listeners:
+            - name: https
+              address:
+                socket_address: {address: 0.0.0.0, port_value: 8443}
+              filter_chains:
+              - transport_socket:
+                  name: envoy.transport_sockets.tls
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+                    common_tls_context:
+                      tls_params: {tls_minimum_protocol_version: TLSv1_2}
+                      alpn_protocols: ["h2", "http/1.1"]
+                      tls_certificates:
+                      - certificate_chain: {filename: /tls/tls.crt}
+                        private_key: {filename: /tls/tls.key}
+                filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: private_https
+                    use_remote_address: true
+                    normalize_path: true
+                    upgrade_configs: [{upgrade_type: websocket}]
+                    http_filters:
+                    - name: envoy.filters.http.router
+                      typed_config:
+                        "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                    route_config:
+                      name: qodo
+                      ignore_port_in_host_matching: true
+                      virtual_hosts:
+                      - {name: app, domains: ["qodo-app.qodo-eval.svc.cluster.local"], routes: [{match: {prefix: "/"}, route: {cluster: portal, timeout: 300s}}]}
+                      - {name: api, domains: ["qodo-api.qodo-eval.svc.cluster.local", "qodo-portal-api.qodo-eval.svc.cluster.local"], routes: [{match: {prefix: "/"}, route: {cluster: platform, timeout: 300s}}]}
+                      - {name: auth, domains: ["qodo-auth.qodo-eval.svc.cluster.local"], routes: [{match: {prefix: "/"}, route: {cluster: zitadel, timeout: 300s}}]}
+                      - {name: sdk, domains: ["qodo-sdk.qodo-eval.svc.cluster.local"], routes: [{match: {prefix: "/"}, route: {cluster: qar, timeout: 300s}}]}
+            clusters:
+            - {name: portal, type: STRICT_DNS, connect_timeout: 3s, load_assignment: {cluster_name: portal, endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: qodo-portal.qodo-eval.svc.cluster.local, port_value: 8080}}}}]}]}}
+            - {name: platform, type: STRICT_DNS, connect_timeout: 3s, load_assignment: {cluster_name: platform, endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: qodo-platform.qodo-eval.svc.cluster.local, port_value: 8000}}}}]}]}}
+            - {name: zitadel, type: STRICT_DNS, connect_timeout: 3s, load_assignment: {cluster_name: zitadel, endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: qodo-zitadel.qodo-eval.svc.cluster.local, port_value: 8083}}}}]}]}}
+            - {name: qar, type: STRICT_DNS, connect_timeout: 3s, load_assignment: {cluster_name: qar, endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: qodo-agent-runtime-qar.qodo-eval.svc.cluster.local, port_value: 8000}}}}]}]}}
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: qodo-private-gateway
+        labels: {app.kubernetes.io/name: qodo-private-gateway}
+      spec:
+        replicas: 1
+        selector:
+          matchLabels: {app.kubernetes.io/name: qodo-private-gateway}
+        template:
+          metadata:
+            labels: {app.kubernetes.io/name: qodo-private-gateway}
+          spec:
+            automountServiceAccountToken: false
+            imagePullSecrets: [{name: qodo-portal-pull-secret}]
+            securityContext:
+              runAsNonRoot: true
+              seccompProfile: {type: RuntimeDefault}
+            containers:
+            - name: envoy
+              image: artif-reg-self-hosted.codium.ai/proxy/codium-stack/us-central1-docker.pkg.dev/codium-production/codium-repo-self-hosted/mirror/envoy:v1.40.2-qodo.2
+              args: ["-c", "/etc/envoy/envoy.yaml", "--concurrency", "2", "--log-level", "warn"]
+              ports: [{name: https, containerPort: 8443}]
+              readinessProbe: {tcpSocket: {port: https}, periodSeconds: 5}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+              - {name: config, mountPath: /etc/envoy, readOnly: true}
+              - {name: tls, mountPath: /tls, readOnly: true}
+              - {name: tmp, mountPath: /tmp}
+            volumes:
+            - {name: config, configMap: {name: qodo-private-gateway}}
+            - {name: tls, secret: {secretName: qodo-private-tls}}
+            - {name: tmp, emptyDir: {}}
+    # One Service per hostname, so in-cluster callers reach the same gateway.
+    - |
+      {{- range list "qodo-private-gateway" "qodo-app" "qodo-api" "qodo-portal-api" "qodo-auth" "qodo-sdk" "qodo-webhooks" }}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: {{ . }}
+      spec:
+        selector: {app.kubernetes.io/name: qodo-private-gateway}
+        ports: [{name: https, port: 443, targetPort: https}]
+      {{- end }}

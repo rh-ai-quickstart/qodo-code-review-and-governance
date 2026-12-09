@@ -1,0 +1,118 @@
+# Qodo 7.32.8 values for OpenShift project qodo-eval, published through OpenShift Routes.
+# Install with QUICKSTART.md. Contains no credentials.
+# Before installing, replace CLUSTER_APPS_DOMAIN with your cluster's apps domain
+# (QUICKSTART.md shows the command). For another project name, replace every "qodo-eval".
+# Base install: bundled PostgreSQL (pgvector), Redis, RabbitMQ and local
+# Zitadel login. AI, Git, webhooks and corporate SSO stay off until later.
+
+global:
+  # One Route per hostname, served with the router's *.apps certificate.
+  baseDomain: CLUSTER_APPS_DOMAIN
+  ingress:
+    enabled: false
+    appHostname: qodo-app-qodo-eval.CLUSTER_APPS_DOMAIN
+    apiHostname: qodo-api-qodo-eval.CLUSTER_APPS_DOMAIN
+    portalApiHostname: qodo-portal-api-qodo-eval.CLUSTER_APPS_DOMAIN
+    authHostname: qodo-auth-qodo-eval.CLUSTER_APPS_DOMAIN
+    sdkHostname: qodo-sdk-qodo-eval.CLUSTER_APPS_DOMAIN
+    gitHostname: qodo-webhooks-qodo-eval.CLUSTER_APPS_DOMAIN
+  route:
+    enabled: true
+  externalDatabase:
+    host: qodo-postgres
+    adminUser: postgres
+    sslMode: disable
+    existingSecret: qodo-db-admin
+
+postgres:
+  enabled: true
+
+# --- Remove the chart's fixed IDs so OpenShift assigns them from the project range.
+gitway:
+  podSecurityContext:
+    fsGroup: null
+gitway-router:
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+zitadel:
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+    fsGroup: null
+  env:
+    # New-install starter: generated first admin password, kept in qodo-zitadel-secrets.
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD:
+      valueFrom:
+        secretKeyRef:
+          name: qodo-zitadel-secrets
+          key: ZITADEL_INITIAL_ADMIN_PASSWORD
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME:
+      value: zitadel-admin
+    # Qodo rejects profile emails under .svc.cluster.local; use a private address.
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_ADDRESS:
+      value: admin@qodo-eval.internal
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_VERIFIED:
+      value: "true"
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED:
+      value: "true"
+
+# --- AI and Git workers: off for first login. Enable with your model and Git settings later.
+qar:
+  replicaCount: 0
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+    fsGroup: null
+pr-agent-litegit:
+  replicaCount: 0
+pr-agent-agentic:
+  replicaCount: 0
+litellm:
+  replicaCount: 0
+engine-indexer:
+  replicaCount: 0
+engine-retriever:
+  replicaCount: 0
+engine-pr-kn-consumer:
+  replicaCount: 0
+git-event-consumer:
+  replicaCount: 0
+
+platform:
+  env:
+    FEATURE_FLAG_ONBOARD_REPOS:
+      value: "true"
+    DYNACONF_LLM_GATEWAY__ENABLED:
+      value: "false"
+
+rabbitmq:
+  statefulSets:
+    # OpenShift's fsGroup handling widens the Erlang cookie's mode on restart,
+    # and RabbitMQ then refuses to start. Restore owner-only mode first.
+    command: ["/bin/sh", "-ec"]
+    args:
+      - |
+        cookie=/var/lib/rabbitmq/.erlang.cookie
+        test ! -L "$cookie"
+        if test -e "$cookie"; then
+          test -f "$cookie"
+          chmod 0600 "$cookie"
+        fi
+        exec /usr/local/bin/docker-entrypoint.sh rabbitmq-server
+    volumeClaimTemplates:
+      - metadata:
+          name: data
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 16Gi
+
+portal:
+  extraObjects:
+    # Stop early if the project or the apps domain was not set.
+    - |
+      {{- if ne .Release.Namespace "qodo-eval" }}{{ fail (printf "this values.yaml was prepared for project qodo-eval, not %s" .Release.Namespace) }}{{ end }}
+      {{- $placeholder := print "CLUSTER_" "APPS_DOMAIN" }}
+      {{- if contains $placeholder .Values.global.baseDomain }}{{ fail (printf "replace %s in values.yaml with your cluster's apps domain" $placeholder) }}{{ end }}
