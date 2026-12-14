@@ -93,7 +93,7 @@ Install Qodo 7.32.8 with standard images in an OpenShift project, publish it thr
 
 ### Prerequisites
 
-Use Git, GNU Make 3.82 or later, Bash and the tools listed in [Requirements](#requirements). Have your Qodo Trial email and license ID ready. Clone the repository and run the following commands from its root with kubectl set to the intended cluster.
+Use Git, GNU Make 3.82 or later, Bash and the tools listed in [Requirements](#requirements). macOS includes GNU Make 3.81, which runs each line of a multi-line target separately and breaks `make install`; run `brew install make` and use `gmake` wherever this guide says `make`. Have your Qodo Trial email and license ID ready. Clone the repository and run the following commands from its root with kubectl set to the intended cluster.
 
 ```bash
 git clone https://github.com/rh-ai-quickstart/qodo-code-review-and-governance.git
@@ -111,11 +111,11 @@ make install
 make verify
 ```
 
-Enter your Trial email and use your license ID at the password prompt. Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model.
+Enter your Trial email and use your license ID at the password prompt. This Helm registry login replaces any existing login to `artifacts-self-hosted.qodo.ai` on your workstation. Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model.
 
 #### Sign in
 
-Run `make sign-in` in a private terminal to display the initial password, portal URL and username. Open the portal and sign in. Complete any enrollment prompts, then set a new password when Zitadel asks.
+Run `make sign-in` in a private terminal to display the initial password, portal URL and username. Open the portal and sign in as `zitadel-admin@zitadel.qodo-auth-qodo-eval.<apps domain>`, or `zitadel-admin@zitadel.qodo-auth.qodo-eval.svc.cluster.local` with private access. Complete any enrollment prompts, then set a new password when Zitadel asks.
 
 Qodo makes no one an administrator automatically. After this first sign-in, run `make promote-admin`.
 
@@ -150,7 +150,7 @@ make install PROFILE=openshift-private
 make private-access
 ```
 
-The second command displays the sign-in details and opens Chrome through a localhost tunnel. Set `CHROME` to your browser executable if it differs from `google-chrome`. After signing in, run `make promote-admin` in a second terminal. Close the separate browser to stop the tunnel.
+The second command displays the sign-in details and opens Chrome through a localhost tunnel. Set `CHROME` to your browser executable if it differs from `google-chrome`; on macOS, run `make private-access CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`. After signing in, run `make promote-admin` in a second terminal. Close the separate browser to stop the tunnel.
 
 ### Validating the deployment
 
@@ -170,18 +170,19 @@ The licensed Qodo application chart comes from the OCI registry used in the inst
 
 ```text
 .
-├── chart/
-│   ├── Chart.yaml                       # Red Hat quickstart starter chart
-│   ├── values.yaml                      # Starter chart values
-│   └── templates/test-model-access.yaml # Starter chart's Helm test
-├── quickstart/
-│   ├── openshift/values.yaml            # Install values, OpenShift Routes (project qodo-eval)
-│   ├── openshift-private/values.yaml    # Install values, private access (project qodo-eval)
-│   └── model/values.yaml                # Model values, one OpenAI-compatible endpoint
+├── deploy/helm/
+│   ├── Chart.yaml                         # Red Hat quickstart starter chart
+│   ├── values.yaml                        # Starter chart values
+│   ├── templates/test-model-access.yaml   # Starter chart's Helm test
+│   └── profiles/
+│       ├── openshift/values.yaml          # Install values, OpenShift Routes (project qodo-eval)
+│       ├── openshift-private/values.yaml  # Install values, private access (project qodo-eval)
+│       └── model/values.yaml              # Model values, one OpenAI-compatible endpoint
 ├── docs/images/
-│   └── qodo-openshift-architecture.svg  # Webhook, inference, and review flow
-├── LICENSE                              # Apache-2.0, covers this repository's content
-└── README.md                            # Requirements, deployment steps and product video
+│   └── qodo-openshift-architecture.svg    # Webhook, inference, and review flow
+├── LICENSE                                # Apache-2.0, covers this repository's content
+├── Makefile                               # Prepare, install, verify, sign-in and delete targets
+└── README.md                              # Requirements, deployment steps and product video
 ```
 
 This repository's documentation, values files and starter chart are licensed under the Apache License 2.0. Qodo itself is proprietary software, installed from the Qodo registry under your Qodo license terms.
