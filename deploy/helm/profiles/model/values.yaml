@@ -7,6 +7,10 @@
 #   CHAT_MODEL_NAME       the chat model it serves; it must support tool calls
 #   EMBEDDING_MODEL_NAME  the embedding model it serves
 #   CHAT_CONTEXT_TOKENS   the chat model's context window, in tokens
+#   PR_EMBEDDING_DIMENSIONS, RULES_EMBEDDING_DIMENSIONS  2000 and 1024, or the
+#                         embedding model's fixed size if it ignores `dimensions`
+#   SEND_EMBEDDING_DIMENSIONS, DROP_EMBEDDING_DIMENSIONS  true and false, or
+#                         false and true for a fixed-size embedding model
 #
 # Every Qodo model name below is sent to your one chat model.
 
@@ -46,9 +50,24 @@ global:
       # Shown in the portal's model list.
       "qodo-main": "openai/CHAT_MODEL_NAME"
       "qodo-lite": "openai/CHAT_MODEL_NAME"
-      # Embeddings. Required.
-      "text-embedding-3-large": "openai/EMBEDDING_MODEL_NAME"
-      "openai/text-embedding-3-large": "openai/EMBEDDING_MODEL_NAME"
+      # The chart requires a name containing text-embedding-3 here. Qodo does
+      # not request this one; the real embedding names are in extraModelList.
+      "text-embedding-3-unused": "openai/EMBEDDING_MODEL_NAME"
+    # Embeddings. Required. Listed here, not in modelMap, so every request
+    # carries encoding_format: some gateways reject a request without it.
+    extraModelList:
+      - model_name: text-embedding-3-large
+        litellm_params:
+          model: openai/EMBEDDING_MODEL_NAME
+          api_base: MODEL_BASE_URL
+          api_key: os.environ/OPENAI_API_KEY
+          encoding_format: float
+      - model_name: openai/text-embedding-3-large
+        litellm_params:
+          model: openai/EMBEDDING_MODEL_NAME
+          api_base: MODEL_BASE_URL
+          api_key: os.environ/OPENAI_API_KEY
+          encoding_format: float
   merge:
     # Review model settings. Settings not listed keep the chart's defaults,
     # which name models published above. Names are double-prefixed
@@ -68,6 +87,11 @@ platform:
   env:
     DYNACONF_LLM_GATEWAY__ENABLED:
       value: "true"
+    # Rule embedding size. The database is sized at the first install.
+    DYNACONF_RULES__AI__SIMILARITY__EMBEDDING_DIM:
+      value: "RULES_EMBEDDING_DIMENSIONS"
+    DYNACONF_RULES__AI__SIMILARITY__EMBEDDING_SEND_DIMENSIONS:
+      value: "SEND_EMBEDDING_DIMENSIONS"
 
 litellm:
   replicaCount: 1
@@ -75,6 +99,9 @@ litellm:
     # Use the cost table bundled in the image instead of downloading it.
     LITELLM_LOCAL_MODEL_COST_MAP:
       value: "True"
+    # Drop `dimensions` for an embedding model that rejects it.
+    LITELLM_DROP_PARAMS:
+      value: "DROP_EMBEDDING_DIMENSIONS"
 
 pr-agent-litegit:
   replicaCount: 1
@@ -118,11 +145,24 @@ pr-agent-agentic:
 
 qar:
   replicaCount: 1
+# PR history embedding size, the same on all three engine workloads.
 engine-indexer:
   replicaCount: 1
+  env: &pr-embedding-dimensions
+    PR_KNOWLEDGE__EMBEDDING_DIMENSION:
+      value: "PR_EMBEDDING_DIMENSIONS"
+    ONPREM_MODELS__REMOTE_RAG__EMBED_DIM:
+      value: "PR_EMBEDDING_DIMENSIONS"
 engine-retriever:
   replicaCount: 1
+  env: *pr-embedding-dimensions
 engine-pr-kn-consumer:
   replicaCount: 1
+  env: *pr-embedding-dimensions
 git-event-consumer:
   replicaCount: 1
+  env:
+    DYNACONF_RULES__AI__SIMILARITY__EMBEDDING_DIM:
+      value: "RULES_EMBEDDING_DIMENSIONS"
+    DYNACONF_RULES__AI__SIMILARITY__EMBEDDING_SEND_DIMENSIONS:
+      value: "SEND_EMBEDDING_DIMENSIONS"
