@@ -1,0 +1,9 @@
+apiVersion: v2
+name: qodo-code-review-and-governance
+description: Starter chart for the Qodo code review and governance quickstart. Its Helm test checks that a configured model endpoint is reachable. Qodo itself is installed from the Qodo registry, as README.md describes.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+maintainers:
+  - name: Qodo
+    url: https://www.qodo.ai

@@ -1,0 +1,128 @@
+# Qodo 7.32.8 model values: connect Qodo to one OpenAI-compatible model endpoint.
+# Use with the install values file; README.md, "Connect a model", shows the
+# commands. Contains no credentials: the API key is in the qodo-openai Secret.
+#
+# Replace these placeholders first (README.md shows the command):
+#   MODEL_BASE_URL        the endpoint's base URL, ending in /v1
+#   CHAT_MODEL_NAME       the chat model it serves; it must support tool calls
+#   EMBEDDING_MODEL_NAME  the embedding model it serves
+#   CHAT_CONTEXT_TOKENS   the chat model's context window, in tokens
+#
+# Every Qodo model name below is sent to your one chat model.
+
+global:
+  llm:
+    bundled: true
+    openaiBaseUrl: MODEL_BASE_URL
+    # The model names Qodo's components ask for, each sent to your models.
+    # A name missing here is not served. Keep the real Qodo names as keys:
+    # Qodo decides some request options from the name.
+    modelMap:
+      # Review models.
+      "gpt-6-sol": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-6-sol": "openai/CHAT_MODEL_NAME"
+      "gpt-5.6-terra": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-5.6-terra": "openai/CHAT_MODEL_NAME"
+      "gpt-5.6-luna": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-5.6-luna": "openai/CHAT_MODEL_NAME"
+      # Rules models.
+      "gpt-6.2-sol": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-6.2-sol": "openai/CHAT_MODEL_NAME"
+      "gpt-6-luna": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-6-luna": "openai/CHAT_MODEL_NAME"
+      # Names Qodo 7.32.8 still requests by default (engines, rules, sync job).
+      "gpt-5.6-sol": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-5.6-sol": "openai/CHAT_MODEL_NAME"
+      "gpt-5.2": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-5.2": "openai/CHAT_MODEL_NAME"
+      "gpt-5.1": "openai/CHAT_MODEL_NAME"
+      "openai/gpt-5.1": "openai/CHAT_MODEL_NAME"
+      "claude-sonnet-4-6": "openai/CHAT_MODEL_NAME"
+      "anthropic/claude-sonnet-4-6": "openai/CHAT_MODEL_NAME"
+      "claude-sonnet-5": "openai/CHAT_MODEL_NAME"
+      "anthropic/claude-sonnet-5": "openai/CHAT_MODEL_NAME"
+      "claude-opus-4-6": "openai/CHAT_MODEL_NAME"
+      "anthropic/claude-opus-4-6": "openai/CHAT_MODEL_NAME"
+      # Shown in the portal's model list.
+      "qodo-main": "openai/CHAT_MODEL_NAME"
+      "qodo-lite": "openai/CHAT_MODEL_NAME"
+      # Embeddings. Required.
+      "text-embedding-3-large": "openai/EMBEDDING_MODEL_NAME"
+      "openai/text-embedding-3-large": "openai/EMBEDDING_MODEL_NAME"
+  merge:
+    # Review model settings. Settings not listed keep the chart's defaults,
+    # which name models published above. Names are double-prefixed
+    # (openai/openai/<name>). No _thinking suffix: it raises the reasoning
+    # effort Qodo requests, which the lab test ran without.
+    settings:
+      CONFIG__MODEL: "openai/openai/gpt-6-sol"
+      CONFIG__FALLBACK_MODELS: '["openai/openai/gpt-5.6-terra"]'
+      REVIEW_AGENT__LLM_MODEL: "openai/openai/gpt-6-sol"
+      REVIEW_AGENT__ENSEMBLE_MODELS: '["openai/openai/gpt-6-sol", "openai/openai/gpt-5.6-terra"]'
+      REVIEW_AGENT__SUBAGENT_LLM_MODEL: "openai/openai/gpt-5.6-luna"
+      # Use the Chat Completions API rather than OpenAI's Responses API.
+      OPENAI__RESPONSE_API: "false"
+
+# Turn on the AI gateway and start the workers the base install keeps at zero.
+platform:
+  env:
+    DYNACONF_LLM_GATEWAY__ENABLED:
+      value: "true"
+
+litellm:
+  replicaCount: 1
+  env:
+    # Use the cost table bundled in the image instead of downloading it.
+    LITELLM_LOCAL_MODEL_COST_MAP:
+      value: "True"
+
+pr-agent-litegit:
+  replicaCount: 1
+  env:
+    # OpenShift runs pods with an arbitrary user ID; give it a writable home.
+    HOME:
+      value: /qodo-home
+    LITELLM_LOCAL_MODEL_COST_MAP:
+      value: "True"
+    CONFIG__CUSTOM_MODEL_MAX_TOKENS:
+      value: "CHAT_CONTEXT_TOKENS"
+  volumes:
+    qodo-home:
+      emptyDir:
+        sizeLimit: 256Mi
+  volumeMounts:
+    qodo-home:
+      mountPath: /qodo-home
+
+pr-agent-agentic:
+  replicaCount: 1
+  env:
+    HOME:
+      value: /qodo-home
+    LITELLM_LOCAL_MODEL_COST_MAP:
+      value: "True"
+    CONFIG__CUSTOM_MODEL_MAX_TOKENS:
+      value: "CHAT_CONTEXT_TOKENS"
+  volumes:
+    qodo-home:
+      emptyDir:
+        sizeLimit: 256Mi
+    agentic-logs:
+      emptyDir:
+        sizeLimit: 256Mi
+  volumeMounts:
+    qodo-home:
+      mountPath: /qodo-home
+    agentic-logs:
+      mountPath: /logs
+
+qar:
+  replicaCount: 1
+engine-indexer:
+  replicaCount: 1
+engine-retriever:
+  replicaCount: 1
+engine-pr-kn-consumer:
+  replicaCount: 1
+git-event-consumer:
+  replicaCount: 1
