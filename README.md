@@ -14,16 +14,13 @@ See how Qodo on OpenShift catches critical bugs and enforces enterprise dependen
   - [Minimum software requirements](#minimum-software-requirements)
   - [Required user permissions](#required-user-permissions)
 - [Deploy](#deploy)
-  - [Configure Red Hat OpenShift AI Models-as-a-Service](#configure-red-hat-openshift-ai-models-as-a-service)
-  - [Prerequisites](#prerequisites)
-  - [Optional credentials and model settings](#optional-credentials-and-model-settings)
-  - [Installation](#installation)
-    - [Sign in](#sign-in)
-    - [Connect your Git provider](#connect-your-git-provider)
-    - [Test model access](#test-model-access)
-    - [Connect a model](#connect-a-model)
-    - [Option: private access](#option-private-access)
-  - [Validating the deployment](#validating-the-deployment)
+  - [Prepare your environment](#1-prepare-your-environment)
+  - [Choose your model service](#2-choose-your-model-service)
+  - [Configure credentials (optional)](#3-configure-credentials-optional)
+  - [Deploy Qodo](#4-deploy-qodo)
+  - [Sign in and connect Git](#sign-in)
+  - [Verify deployment](#validating-the-deployment)
+  - [Advanced deployment options](#advanced-deployment-options)
   - [Delete](#delete)
 - [Repository structure](#repository-structure)
 - [References](#references)
@@ -71,7 +68,7 @@ For larger teams, size workers and storage from the [Qodo capacity planning](htt
 | --- | --- |
 | Cluster | OpenShift 4.17 or later (Kubernetes 1.30 or later). [OpenShift support statement](https://docs.qodo.ai/on-prem/qodo-on-premise/infrastructure-requirements#red-hat-openshift-support) |
 | Security | The default `restricted-v2` SCC. Do not grant `anyuid` or set fixed user and group IDs; OpenShift assigns them. |
-| Routes | The router's default `*.apps` certificate is issued by a public CA, such as Let's Encrypt. Qodo's pods call its own hostnames through the router, and Git providers deliver webhooks to them. A self-signed router certificate needs one extra step in [Prerequisites](#prerequisites). |
+| Routes | The router's default `*.apps` certificate is issued by a public CA, such as Let's Encrypt. Qodo's pods call its own hostnames through the router, and Git providers deliver webhooks to them. A self-signed router certificate needs one extra step in [Prepare your environment](#1-prepare-your-environment). |
 | Network | Workers can pull images from `artif-reg-self-hosted.codium.ai`. Your workstation can reach `artifacts-self-hosted.qodo.ai`. If the project has a default-deny NetworkPolicy, allow traffic between its pods, DNS, the Kubernetes API and the router. |
 | Workstation | Helm 3.8 or later, kubectl 1.25 or later and a browser. OpenSSL and Google Chrome or Chromium for the private access option. |
 | Qodo license | A Qodo evaluation license: your registry username (Trial email) and license ID. |
@@ -89,40 +86,58 @@ Production deployments usually add external PostgreSQL, corporate SSO, monitorin
 
 ## Deploy
 
-To install Qodo with AI reviews enabled, choose a model service below, complete the [prerequisites](#prerequisites) and run `make deploy`. This command tests an existing endpoint and installs Qodo. **It does not enable MaaS or deploy models.** To install Qodo first and connect models later, skip to [Prerequisites](#prerequisites).
+Run the commands from the repository root with `kubectl` set to the target cluster. Have your Qodo Trial email and license ID ready.
 
-> **Tested with:** Qodo 7.32.8 on Red Hat OpenShift 4.22 (Kubernetes 1.35) and Helm 4.2, installed by a user with only the `admin` role in the project. Both the Routes default and the private access option were installed, signed in to and upgraded in place.
+### 1. Prepare your environment
 
-### Configure Red Hat OpenShift AI Models-as-a-Service
-
-**Option A — Red Hat Demo Platform MaaS.** If you have workshop access, use the API key and model IDs provided by your lab. Press Enter at the model URL prompt to accept `https://maas-rhdp.apps.maas.redhatworkshops.io/v1`. You can skip local MaaS setup because Qodo sends inference requests to the shared demo service. Use only repositories approved for that service.
-
-**Option B — Your organization's OpenShift AI MaaS.** A single MaaS service can serve multiple projects. Creating a new Qodo namespace does not require a separate MaaS installation.
-
-1. **Cluster administrator.** From the cloned repository, check local MaaS on OpenShift AI 3.5 with `kubectl` or `oc` pointed at the target cluster. Skip this check for the shared demo service.
-
-   ```bash
-   make check-maas
-   ```
-
-   This read-only check exits successfully only when OpenShift AI reports `Managed` and `ModelsAsAServiceReady=True`. If the state is `Removed` or unset, follow the [OpenShift AI 3.5 MaaS guide](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/pdf/govern_llm_access_with_models-as-a-service/Red_Hat_OpenShift_AI_Self-Managed-3.5-Govern_LLM_access_with_Models-as-a-Service-en-US.pdf) to configure prerequisites and enable MaaS. Ensure that a chat model with tool calling and an embedding model are published, then grant the evaluator access to both through a subscription and authorization policies.
-2. **Evaluator.** In the OpenShift AI dashboard, open **Gen AI studio → AI asset endpoints** to find the model IDs and endpoint URLs. Under **Gen AI studio → API keys**, create a key for Qodo using the subscription that covers both models.
-3. Replace the demo URL in [`.env`](#optional-credentials-and-model-settings) or enter your MaaS URL at the prompt. The Quickstart requires one HTTPS base URL ending in `/v1` and one key for both models. For separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
-
-For either option, confirm the chat context window and embedding dimensions [before the first install](#test-model-access). Choose [private access](#option-private-access) to disable inbound Routes. This setting does not change where Qodo sends inference requests.
-
-### Prerequisites
-
-Use Git, GNU Make 3.82 or later, Bash and the tools listed in [Requirements](#requirements). macOS includes GNU Make 3.81, which runs each line of a multi-line target separately and breaks `make install`; run `brew install make` and use `gmake` wherever this guide says `make`. Have your Qodo Trial email and license ID ready. Clone the repository and run the following commands from its root with kubectl set to the intended cluster.
+Check the [requirements](#requirements), then clone the repository.
 
 ```bash
 git clone https://github.com/rh-ai-quickstart/qodo-code-review-and-governance.git
 cd qodo-code-review-and-governance
 ```
 
-If the dedicated `qodo-eval` project and your `admin` role are already set up, skip to [Installation](#installation). Otherwise, the cluster administrator runs `make prepare EVALUATOR=your-openshift-user` once and checks that one StorageClass is marked as default. For Routes with a self-signed router certificate, append `SELF_SIGNED=true` to that command. Private access creates its own `custom-ca-cert` Secret.
+If you already have the `admin` role in the `qodo-eval` project, continue to step 2. Otherwise, ask the cluster administrator to confirm there is one default StorageClass and run this command once, replacing `your-openshift-user` with your username.
 
-### Optional credentials and model settings
+```bash
+make prepare EVALUATOR=your-openshift-user
+```
+
+<details>
+<summary><strong>Certificates, macOS and tested versions</strong></summary>
+
+For Routes with a self-signed router certificate, append `SELF_SIGNED=true` to that command. Private access creates its own `custom-ca-cert` Secret.
+
+Use Git, GNU Make 3.82 or later, Bash and the tools listed in [Requirements](#requirements). If macOS uses GNU Make 3.81, run `brew install make` and use `gmake` wherever this guide says `make`.
+
+> **Tested with:** Qodo 7.32.8 on Red Hat OpenShift 4.22 (Kubernetes 1.35) and Helm 4.2, installed by a user with only the `admin` role in the project. Both the Routes default and the private access option were installed, signed in to and upgraded in place.
+
+</details>
+
+### 2. Choose your model service
+
+**Option A — Red Hat Demo Platform MaaS.** For workshops, use your lab’s API key and model IDs. Accept the default URL in step 4. Qodo sends inference requests to the shared demo service, so use only approved repositories. Skip the local MaaS check.
+
+**Option B — Your organization’s Red Hat OpenShift AI Models-as-a-Service (MaaS).** A shared service can support multiple projects. Ask your cluster administrator to check local MaaS using `kubectl` or `oc` from the repository root. Enter your organization’s endpoint in step 4 or set `MODEL_BASE_URL` in step 3.
+
+```bash
+make check-maas
+```
+
+<details>
+<summary><strong>Check readiness, enable MaaS and obtain an API key</strong></summary>
+
+On OpenShift AI 3.5, this read-only check exits successfully only when OpenShift AI reports `Managed` and `ModelsAsAServiceReady=True`. If the state is `Removed` or unset, follow the [OpenShift AI 3.5 MaaS guide](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/pdf/govern_llm_access_with_models-as-a-service/Red_Hat_OpenShift_AI_Self-Managed-3.5-Govern_LLM_access_with_Models-as-a-Service-en-US.pdf) to configure prerequisites and enable MaaS. Ensure that a chat model with tool calling and an embedding model are published, then grant the evaluator access to both through a subscription and authorization policies.
+
+In the OpenShift AI dashboard, open **Gen AI studio → AI asset endpoints** to find the model IDs and endpoint URLs. Under **Gen AI studio → API keys**, create a key for Qodo using the subscription that covers both models.
+
+Replace the demo URL in [`.env`](#3-configure-credentials-optional) or enter your MaaS URL at the prompt. The Quickstart requires one HTTPS base URL ending in `/v1` and one key for both models. For separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
+
+</details>
+
+For either option, have one HTTPS base URL ending in `/v1`, one API key for both models, the chat model’s context window and the embedding dimensions ready. Qodo sizes its database at first install. See [Test model access](#test-model-access) for fixed-size embeddings.
+
+### 3. Configure credentials (optional)
 
 By default, `make deploy` prompts for model settings and Qodo credentials. To skip some or all prompts, copy the example once and edit `.env` in the repository root. The file contains plaintext credentials and Git ignores it.
 
@@ -130,56 +145,112 @@ By default, `make deploy` prompts for model settings and Qodo credentials. To sk
 (umask 077 && cp -n .env.example .env)
 ```
 
+<details>
+<summary><strong>Model settings and credential variables</strong></summary>
+
 Use one literal `NAME=value` per line without quotes or inline comments. Exported variables take precedence over the file. Blank or missing settings prompt when needed.
 
 - `make test-model` uses `MODEL_BASE_URL`, `CHAT_MODEL`, `EMBEDDING_MODEL`, `CHAT_CONTEXT_TOKENS` and `EMBEDDING_DIMENSIONS`. Set dimensions to `auto` for models that accept the dimensions parameter, or enter a fixed size such as `768`.
-- Check the endpoint before running the test. It uses the existing `qodo-openai` Secret even if you change the URL. It uses `MAAS_API_KEY` only to create a missing Secret.
 - `make install` uses `QODO_EMAIL` and passes `QODO_LICENSE_ID` to Helm through standard input. For a deployment with both steps, run `make deploy`.
 
-### Installation
+</details>
 
-For OpenShift Routes, run the following commands as the evaluator. For an internal installation, use [private access](#option-private-access) instead.
+### 4. Deploy Qodo
+
+Run this command to test both models and install Qodo with OpenShift Routes. It uses an existing endpoint and does not enable MaaS or deploy models.
+
+> Check the endpoint before running the test. It uses the existing `qodo-openai` Secret even if you change the URL. It uses `MAAS_API_KEY` only to create a missing Secret.
 
 ```bash
-make install
-make verify
+make deploy
 ```
 
-If prompted, enter your Trial email and use your license ID as the password. This Helm registry login replaces any existing login to `artifacts-self-hosted.qodo.ai` on your workstation. Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model.
+If prompted, enter your Trial email and use your license ID as the password. This Helm registry login replaces any existing login to `artifacts-self-hosted.qodo.ai` on your workstation.
 
-To install Qodo with its model in one step, run `make deploy` instead of `make install`. It runs [`make test-model`](#test-model-access) and then installs Qodo with the model connected.
+For a staged installation or private access, see [Advanced deployment options](#advanced-deployment-options).
 
-#### Sign in
+<a name="sign-in"></a>
 
-Run `make sign-in` in a private terminal to display the initial password, portal URL and username. Open the portal and sign in as `zitadel-admin@zitadel.qodo-auth-qodo-eval.<apps domain>`, or `zitadel-admin@zitadel.qodo-auth.qodo-eval.svc.cluster.local` with private access. Complete any enrollment prompts, then set a new password when Zitadel asks.
+<details>
+<summary><strong>5. Sign in and connect Git</strong></summary>
 
-Qodo makes no one an administrator automatically. After this first sign-in, run `make promote-admin`.
+Run the following in a private terminal to display the initial password, portal URL and username.
+
+```bash
+make sign-in
+```
+
+Open the portal with the displayed credentials. Complete enrollment and set a new password when prompted. After the first sign-in, promote the administrator.
+
+```bash
+make promote-admin
+```
 
 Reload the portal. If **Account management** does not appear, sign out and sign in again.
 
-#### Connect your Git provider
-
 In the portal, open **Integrations**, choose your Git provider and select **Add installation**. The wizard connects Qodo to your organization. For GitHub it creates a private GitHub App and you choose the repositories it can access. The provider delivers webhooks to `https://qodo-webhooks-qodo-eval.<apps domain>`. [Git provider setup](https://docs.qodo.ai/on-prem/git-integration/setup-the-git-integration)
 
-Qodo reviews pull requests once a model endpoint is configured.
+</details>
 
-#### Test model access
+<a name="validating-the-deployment"></a>
+
+<details>
+<summary><strong>6. Verify deployment</strong></summary>
+
+```bash
+make verify
+```
+
+Check that all pods are **Ready**, jobs are **Complete** and persistent volume claims are **Bound**. For the default installation, confirm the Routes exist.
+
+Open a test pull request in a connected repository. Confirm that Qodo posts a review on the pull request and shows the findings in the portal.
+
+</details>
+
+### Advanced deployment options
+
+<a name="test-model-access"></a>
+
+<details>
+<summary><strong>Test model access</strong></summary>
 
 Run `make test-model` from the repository root after the project is prepared. You can do this before installing Qodo. Enter the OpenAI-compatible HTTPS base URL ending in `/v1`, or press Enter to use Red Hat's demo MaaS (`https://maas-rhdp.apps.maas.redhatworkshops.io/v1`), then the chat and embedding model names, and the chat model’s context window in tokens. At the embedding dimensions prompt, press Enter if the embedding model accepts the `dimensions` parameter; otherwise enter the fixed number of values it returns, such as `768`. The check uses the existing `qodo-openai` Secret or prompts for the API key to create it. If the endpoint needs no key, enter any value. If the project has a `custom-ca-cert` Secret, the check also trusts its certificates.
 
 A working endpoint prints `Chat model: tool call OK` and `Embedding model: 2000 values OK` and `1024 values OK`, or the fixed size you entered. Qodo sizes its database at the first install, so run the check before `make install` if you entered a fixed size: the install then includes the model values. After you connect the model, you can also run Qodo's own gateway checks. [Verify model access and application behavior](https://docs.qodo.ai/on-prem/ai-gateway#5-verify-model-access-and-application-behavior)
 
-#### Connect a model
+</details>
 
-**Option A: Use your own model (MaaS - Model as a Service).** Use the base URL, model names and API key your provider gives you.
+<details>
+<summary><strong>Install Qodo separately</strong></summary>
 
-**Option B: Use a model served by vLLM on OpenShift AI.** Have the model-serving team deploy a chat model with tool calling enabled and an embedding model, and give you one OpenAI-compatible base URL for both.
+To install without testing models first, run the following command.
 
-If you ran the check before installing, `make install` already connected the model. Otherwise, after the test passes, run `make connect-model`. It upgrades Qodo with the [model values](deploy/helm/profiles/model/values.yaml) configured by the check, waits for the review workers and resumes sync. For models on separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
+```bash
+make install
+```
 
-#### Option: private access
+Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model. If `~/qodo-eval/model-values.yaml` already exists, the install uses those settings and enables sync.
 
-The [private profile](deploy/helm/profiles/openshift-private/values.yaml) creates no Routes. Git providers cannot deliver webhooks to a private installation, so use Routes to review pull requests.
+</details>
+
+<details>
+<summary><strong>Connect a model after installation</strong></summary>
+
+If you ran `make test-model` before installation, `make install` already connected the model. Otherwise, use your MaaS endpoint or ask the OpenShift AI team for a vLLM endpoint that supports tool calling and embeddings.
+
+```bash
+make test-model
+make connect-model
+```
+
+The second command upgrades Qodo with the [model values](deploy/helm/profiles/model/values.yaml) configured by the check, waits for the review workers and resumes sync. For models on separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
+
+</details>
+
+<details>
+<summary><strong>Private access</strong></summary>
+
+The [private profile](deploy/helm/profiles/openshift-private/values.yaml) creates no Routes. It does not change where Qodo sends inference requests. Git providers cannot deliver webhooks to a private installation, so use Routes to review pull requests.
 
 ```bash
 make install PROFILE=openshift-private
@@ -188,11 +259,7 @@ make private-access
 
 The second command displays the sign-in details and opens Chrome through a localhost tunnel. Set `CHROME` to your browser executable if it differs from `google-chrome`; on macOS, run `make private-access CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`. After signing in, run `make promote-admin` in a second terminal. Close the separate browser to stop the tunnel.
 
-### Validating the deployment
-
-1. Run `make verify`. Check that all pods are Ready, all jobs are Complete, all claims are Bound and, for the Routes default, that the Routes exist.
-2. Open the portal and sign in as described in [Sign in](#sign-in). **Account management** appears after you promote the first administrator.
-3. With a Git provider and a model connected, open a test pull request in a connected repository. Qodo posts its review on the pull request, and the findings also appear in the portal.
+</details>
 
 ### Delete
 
