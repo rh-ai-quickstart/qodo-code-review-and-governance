@@ -14,7 +14,9 @@ See how Qodo on OpenShift catches critical bugs and enforces enterprise dependen
   - [Minimum software requirements](#minimum-software-requirements)
   - [Required user permissions](#required-user-permissions)
 - [Deploy](#deploy)
+  - [Configure Red Hat OpenShift AI Models-as-a-Service](#configure-red-hat-openshift-ai-models-as-a-service)
   - [Prerequisites](#prerequisites)
+  - [Optional credentials and model settings](#optional-credentials-and-model-settings)
   - [Installation](#installation)
     - [Sign in](#sign-in)
     - [Connect your Git provider](#connect-your-git-provider)
@@ -29,7 +31,7 @@ See how Qodo on OpenShift catches critical bugs and enforces enterprise dependen
 
 ## Quick Start
 
-Install Qodo 7.32.8 in an OpenShift project with one `values.yaml`, sign in and connect your Git provider from the portal. OpenShift Routes are the default; a private option keeps everything inside the cluster. Every step is in [Deploy](#deploy).
+Install Qodo 7.32.8 in an OpenShift project with one `values.yaml`, sign in and connect your Git provider from the portal. OpenShift Routes are the default. The private option disables inbound Routes. Every step is in [Deploy](#deploy).
 
 ## Overview
 
@@ -87,9 +89,27 @@ Production deployments usually add external PostgreSQL, corporate SSO, monitorin
 
 ## Deploy
 
-Install Qodo 7.32.8 with standard images in an OpenShift project, publish it through OpenShift Routes and sign in from your browser. You can add AI models, Git, webhooks and corporate SSO later. If nothing may be exposed outside the cluster, use [private access](#option-private-access) instead.
+To install Qodo with AI reviews enabled, choose a model service below, complete the [prerequisites](#prerequisites) and run `make deploy`. This command tests an existing endpoint and installs Qodo. **It does not enable MaaS or deploy models.** To install Qodo first and connect models later, skip to [Prerequisites](#prerequisites).
 
 > **Tested with:** Qodo 7.32.8 on Red Hat OpenShift 4.22 (Kubernetes 1.35) and Helm 4.2, installed by a user with only the `admin` role in the project. Both the Routes default and the private access option were installed, signed in to and upgraded in place.
+
+### Configure Red Hat OpenShift AI Models-as-a-Service
+
+**Option A — Red Hat Demo Platform MaaS.** If you have workshop access, use the API key and model IDs provided by your lab. Press Enter at the model URL prompt to accept `https://maas-rhdp.apps.maas.redhatworkshops.io/v1`. You can skip local MaaS setup because Qodo sends inference requests to the shared demo service. Use only repositories approved for that service.
+
+**Option B — Your organization's OpenShift AI MaaS.** A single MaaS service can serve multiple projects. Creating a new Qodo namespace does not require a separate MaaS installation.
+
+1. **Cluster administrator.** From the cloned repository, check local MaaS on OpenShift AI 3.5 with `kubectl` or `oc` pointed at the target cluster. Skip this check for the shared demo service.
+
+   ```bash
+   make check-maas
+   ```
+
+   This read-only check exits successfully only when OpenShift AI reports `Managed` and `ModelsAsAServiceReady=True`. If the state is `Removed` or unset, follow the [OpenShift AI 3.5 MaaS guide](https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/3.5/pdf/govern_llm_access_with_models-as-a-service/Red_Hat_OpenShift_AI_Self-Managed-3.5-Govern_LLM_access_with_Models-as-a-Service-en-US.pdf) to configure prerequisites and enable MaaS. Ensure that a chat model with tool calling and an embedding model are published, then grant the evaluator access to both through a subscription and authorization policies.
+2. **Evaluator.** In the OpenShift AI dashboard, open **Gen AI studio → AI asset endpoints** to find the model IDs and endpoint URLs. Under **Gen AI studio → API keys**, create a key for Qodo using the subscription that covers both models.
+3. Replace the demo URL in [`.env`](#optional-credentials-and-model-settings) or enter your MaaS URL at the prompt. The Quickstart requires one HTTPS base URL ending in `/v1` and one key for both models. For separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
+
+For either option, confirm the chat context window and embedding dimensions [before the first install](#test-model-access). Choose [private access](#option-private-access) to disable inbound Routes. This setting does not change where Qodo sends inference requests.
 
 ### Prerequisites
 

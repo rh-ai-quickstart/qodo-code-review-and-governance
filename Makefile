@@ -15,10 +15,10 @@ CHROME ?= google-chrome
 # Default model endpoint for make test-model: Red Hat's demo MaaS.
 DEFAULT_MODEL_BASE_URL := https://maas-rhdp.apps.maas.redhatworkshops.io/v1
 
-.PHONY: help lint test prepare deploy install verify sign-in promote-admin test-model connect-model private-access undeploy uninstall teardown
+.PHONY: help lint test check-maas prepare deploy install verify sign-in promote-admin test-model connect-model private-access undeploy uninstall teardown
 help:
 	@echo 'Local: lint, test'
-	echo 'Cluster administrator: prepare EVALUATOR=username, teardown CONFIRM=delete-qodo-eval'
+	echo 'Cluster administrator: check-maas, prepare EVALUATOR=username, teardown CONFIRM=delete-qodo-eval'
 	echo 'Evaluator: deploy (test-model, then install), undeploy'
 	echo 'Evaluator: install [PROFILE=openshift-private], verify, sign-in, promote-admin, uninstall'
 	echo 'Optional: test-model, connect-model, private-access'
@@ -29,6 +29,29 @@ lint:
 test: lint
 	helm template smoke deploy/helm --set model.name=test,model.endpoint=https://example.invalid \
 		--show-only templates/test-model-access.yaml >/dev/null
+
+check-maas:
+	@cli=kubectl
+	if ! command -v kubectl >/dev/null; then cli=oc; fi
+	if ! result=$$("$$cli" get datascienceclusters.datasciencecluster.opendatahub.io \
+		-o 'jsonpath={range .items[*]}{.metadata.name}{"|"}{.spec.components.kserve.modelsAsService.managementState}{"|"}{.status.conditions[?(@.type=="ModelsAsAServiceReady")].status}{"\n"}{end}'); then
+		echo "Cannot verify local MaaS. Check cluster access, DataScienceCluster permissions and the OpenShift AI installation." >&2
+		exit 1
+	fi
+	if [[ -z "$$result" ]]; then
+		echo "No DataScienceCluster found. Configure OpenShift AI before enabling local MaaS." >&2
+		exit 1
+	fi
+	while IFS='|' read -r name state ready; do
+		if [[ "$$state" != Managed ]]; then
+			echo "$$name: local MaaS is not enabled under OpenShift AI management (managementState=$${state:-unset}). See README Option B to enable it." >&2
+			exit 1
+		elif [[ "$$ready" != True ]]; then
+			echo "$$name: local MaaS readiness is unconfirmed (ModelsAsAServiceReady=$${ready:-unset}). Check DataScienceCluster conditions." >&2
+			exit 1
+		fi
+		echo "$$name: local MaaS is enabled and ready. Run make test-model to check model access."
+	done <<< "$$result"
 
 prepare:
 	@: "$${EVALUATOR:?Set EVALUATOR to the evaluator username}"
