@@ -34,7 +34,7 @@ check-maas:
 	@cli=kubectl
 	if ! command -v kubectl >/dev/null; then cli=oc; fi
 	if ! result=$$("$$cli" get datascienceclusters.datasciencecluster.opendatahub.io \
-		-o 'jsonpath={range .items[*]}{.metadata.name}{"|"}{.spec.components.kserve.modelsAsService.managementState}{"|"}{.status.conditions[?(@.type=="ModelsAsAServiceReady")].status}{"\n"}{end}'); then
+		-o 'jsonpath={range .items[*]}{.metadata.name}{"|"}{.spec.components.kserve.modelsAsService.managementState}{"|"}{.status.conditions[?(@.type=="ModelsAsAServiceReady")].status}{"|"}{.spec.components.aigateway.modelsAsAService.managementState}{"\n"}{end}'); then
 		echo "Cannot verify local MaaS. Check cluster access, DataScienceCluster permissions and the OpenShift AI installation." >&2
 		exit 1
 	fi
@@ -42,7 +42,8 @@ check-maas:
 		echo "No DataScienceCluster found. Configure OpenShift AI before enabling local MaaS." >&2
 		exit 1
 	fi
-	while IFS='|' read -r name state ready; do
+	while IFS='|' read -r name state ready gateway; do
+		echo "$$name: AI gateway modelsAsAService managementState=$${gateway:-unset} (informational)"
 		if [[ "$$state" != Managed ]]; then
 			echo "$$name: local MaaS is not enabled under OpenShift AI management (managementState=$${state:-unset}). See README Option B to enable it." >&2
 			exit 1
@@ -123,15 +124,17 @@ test-model:
 	for value in "$$MODEL_BASE_URL" "$$CHAT_MODEL" "$$EMBEDDING_MODEL"; do
 		[[ "$$value" =~ ^[a-zA-Z0-9._:/+-]+$$ ]] || { echo "Invalid endpoint or model name"; exit 1; }
 	done
+	MODEL_API_KEY=$${MODEL_API_KEY:-$${MAAS_API_KEY:-}}
+	if [[ "$${RESET_KEY:-}" == 1 ]]; then $(KUBE) delete secret qodo-openai --ignore-not-found; fi
 	secret=$$($(KUBE) get secret qodo-openai --ignore-not-found -o name)
 	if [[ -z "$$secret" ]]; then
-		if [[ -z "$${MAAS_API_KEY:-}" ]]; then
-			read -rsp 'Model API key: ' MAAS_API_KEY
+		if [[ -z "$$MODEL_API_KEY" ]]; then
+			read -rsp 'Model API key: ' MODEL_API_KEY
 			echo
 		fi
-		printf '%s' "$$MAAS_API_KEY" | $(KUBE) create secret generic qodo-openai --from-file=OPENAI_API_KEY=/dev/stdin
-		unset MAAS_API_KEY
+		printf '%s' "$$MODEL_API_KEY" | $(KUBE) create secret generic qodo-openai --from-file=OPENAI_API_KEY=/dev/stdin
 	fi
+	unset MODEL_API_KEY MAAS_API_KEY
 	$(KUBE) run qodo-model-check --rm -i --restart=Never \
 	  --image=registry.access.redhat.com/ubi9/ubi-minimal \
 	  --env=MODEL_BASE_URL="$$MODEL_BASE_URL" --env=CHAT_MODEL="$$CHAT_MODEL" \

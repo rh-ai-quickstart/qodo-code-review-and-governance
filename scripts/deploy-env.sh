@@ -8,7 +8,7 @@ load_deploy_env() {
         name=${line%%=*}
         value=${line#*=}
         case "$name" in
-            QODO_EMAIL|QODO_LICENSE_ID|MODEL_BASE_URL|MAAS_API_KEY|CHAT_MODEL|EMBEDDING_MODEL|CHAT_CONTEXT_TOKENS|EMBEDDING_DIMENSIONS)
+            QODO_EMAIL|QODO_LICENSE_ID|MODEL_BASE_URL|MODEL_API_KEY|MAAS_API_KEY|CHAT_MODEL|EMBEDDING_MODEL|CHAT_CONTEXT_TOKENS|EMBEDDING_DIMENSIONS)
                 if [[ -z ${!name:-} && -n $value ]]; then
                     printf -v "$name" '%s' "$value"
                 fi

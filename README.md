@@ -159,7 +159,7 @@ Use one literal `NAME=value` per line without quotes or inline comments. Exporte
 
 Run this command to test both models and install Qodo with OpenShift Routes. It uses an existing endpoint and does not enable MaaS or deploy models.
 
-> Check the endpoint before running the test. It uses the existing `qodo-openai` Secret even if you change the URL. It uses `MAAS_API_KEY` only to create a missing Secret.
+> Check the endpoint before running the test. It uses the existing `qodo-openai` Secret even if you change the URL. It uses `MODEL_API_KEY` only to create a missing Secret. To replace the key, run `make test-model RESET_KEY=1`.
 
 ```bash
 make deploy
