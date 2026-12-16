@@ -13,7 +13,7 @@ HELM_FLAGS := --namespace qodo-eval --version $(VERSION) --timeout 15m --wait
 PROFILE ?= openshift
 CHROME ?= google-chrome
 # Default model endpoint for make test-model: Red Hat's demo MaaS.
-MODEL_BASE_URL ?= https://maas-rhdp.apps.maas.redhatworkshops.io/v1
+DEFAULT_MODEL_BASE_URL := https://maas-rhdp.apps.maas.redhatworkshops.io/v1
 
 .PHONY: help lint test prepare deploy install verify sign-in promote-admin test-model connect-model private-access undeploy uninstall teardown
 help:
@@ -57,9 +57,15 @@ install:
 		openshift-private) cp $(PROFILES)/openshift-private/values.yaml "$(WORK)/values.yaml" ;;
 		*) echo "Unknown profile: $(PROFILE)"; exit 1 ;;
 	esac
-	read -rp 'Qodo Trial email: ' email
-	[[ "$$email" =~ ^[^[:space:]/:]+@[^[:space:]/:]+$$ ]] || { echo "Enter only the Trial email, such as name@example.com"; exit 1; }
-	helm registry login $(REGISTRY) --username "$$email"
+	source scripts/deploy-env.sh
+	[[ -n "$${QODO_EMAIL:-}" ]] || read -rp 'Qodo Trial email: ' QODO_EMAIL
+	[[ "$$QODO_EMAIL" =~ ^[^[:space:]/:]+@[^[:space:]/:]+$$ ]] || { echo "Enter only the Trial email, such as name@example.com"; exit 1; }
+	login=(helm registry login $(REGISTRY) --username "$$QODO_EMAIL")
+	if [[ -n "$${QODO_LICENSE_ID:-}" ]]; then
+		printf '%s' "$$QODO_LICENSE_ID" | "$${login[@]}" --password-stdin
+	else
+		"$${login[@]}"
+	fi
 	values=(-f "$(WORK)/values.yaml") suspend=true
 	if [[ -f "$(WORK)/model-values.yaml" ]]; then
 		echo "Including the model values from make test-model: $(WORK)/model-values.yaml"
@@ -81,22 +87,27 @@ promote-admin:
 		--email admin@qodo-eval.internal --workspace-id onprem-workspace --yes
 
 test-model:
-	@read -rp 'Model base URL [$(MODEL_BASE_URL)]: ' MODEL_BASE_URL
-	MODEL_BASE_URL=$${MODEL_BASE_URL:-$(MODEL_BASE_URL)}
-	read -rp 'Chat model: ' CHAT_MODEL
-	read -rp 'Embedding model: ' EMBEDDING_MODEL
-	read -rp 'Chat context window in tokens: ' CHAT_CONTEXT_TOKENS
-	read -rp 'Embedding dimensions (press Enter if the model accepts the dimensions parameter): ' EMBEDDING_DIMENSIONS
+	@source scripts/deploy-env.sh
+	[[ -n "$${MODEL_BASE_URL:-}" ]] || read -rp 'Model base URL [$(DEFAULT_MODEL_BASE_URL)]: ' MODEL_BASE_URL
+	MODEL_BASE_URL=$${MODEL_BASE_URL:-$(DEFAULT_MODEL_BASE_URL)}
+	[[ -n "$${CHAT_MODEL:-}" ]] || read -rp 'Chat model: ' CHAT_MODEL
+	[[ -n "$${EMBEDDING_MODEL:-}" ]] || read -rp 'Embedding model: ' EMBEDDING_MODEL
+	[[ -n "$${CHAT_CONTEXT_TOKENS:-}" ]] || read -rp 'Chat context window in tokens: ' CHAT_CONTEXT_TOKENS
+	[[ -n "$${EMBEDDING_DIMENSIONS:-}" ]] || read -rp 'Embedding dimensions (press Enter if the model accepts the dimensions parameter): ' EMBEDDING_DIMENSIONS
+	if [[ "$$EMBEDDING_DIMENSIONS" == auto ]]; then EMBEDDING_DIMENSIONS=; fi
 	[[ "$$MODEL_BASE_URL" == https://*/v1 && "$$CHAT_CONTEXT_TOKENS" =~ ^[1-9][0-9]*$$ ]] || exit 1
 	[[ -z "$$EMBEDDING_DIMENSIONS" || "$$EMBEDDING_DIMENSIONS" =~ ^[1-9][0-9]*$$ ]] || exit 1
 	for value in "$$MODEL_BASE_URL" "$$CHAT_MODEL" "$$EMBEDDING_MODEL"; do
 		[[ "$$value" =~ ^[a-zA-Z0-9._:/+-]+$$ ]] || { echo "Invalid endpoint or model name"; exit 1; }
 	done
-	if [[ -z "$$($(KUBE) get secret qodo-openai --ignore-not-found -o name)" ]]; then
-		read -rsp 'Model API key: ' key
-		echo
-		printf '%s' "$$key" | $(KUBE) create secret generic qodo-openai --from-file=OPENAI_API_KEY=/dev/stdin
-		unset key
+	secret=$$($(KUBE) get secret qodo-openai --ignore-not-found -o name)
+	if [[ -z "$$secret" ]]; then
+		if [[ -z "$${MAAS_API_KEY:-}" ]]; then
+			read -rsp 'Model API key: ' MAAS_API_KEY
+			echo
+		fi
+		printf '%s' "$$MAAS_API_KEY" | $(KUBE) create secret generic qodo-openai --from-file=OPENAI_API_KEY=/dev/stdin
+		unset MAAS_API_KEY
 	fi
 	$(KUBE) run qodo-model-check --rm -i --restart=Never \
 	  --image=registry.access.redhat.com/ubi9/ubi-minimal \

@@ -102,6 +102,20 @@ cd qodo-code-review-and-governance
 
 If the dedicated `qodo-eval` project and your `admin` role are already set up, skip to [Installation](#installation). Otherwise, the cluster administrator runs `make prepare EVALUATOR=your-openshift-user` once and checks that one StorageClass is marked as default. For Routes with a self-signed router certificate, append `SELF_SIGNED=true` to that command. Private access creates its own `custom-ca-cert` Secret.
 
+### Optional credentials and model settings
+
+By default, `make deploy` prompts for model settings and Qodo credentials. To skip some or all prompts, copy the example once and edit `.env` in the repository root. The file contains plaintext credentials and Git ignores it.
+
+```bash
+(umask 077 && cp -n .env.example .env)
+```
+
+Use one literal `NAME=value` per line without quotes or inline comments. Exported variables take precedence over the file. Blank or missing settings prompt when needed.
+
+- `make test-model` uses `MODEL_BASE_URL`, `CHAT_MODEL`, `EMBEDDING_MODEL`, `CHAT_CONTEXT_TOKENS` and `EMBEDDING_DIMENSIONS`. Set dimensions to `auto` for models that accept the dimensions parameter, or enter a fixed size such as `768`.
+- Check the endpoint before running the test. It uses the existing `qodo-openai` Secret even if you change the URL. It uses `MAAS_API_KEY` only to create a missing Secret.
+- `make install` uses `QODO_EMAIL` and passes `QODO_LICENSE_ID` to Helm through standard input. For a deployment with both steps, run `make deploy`.
+
 ### Installation
 
 For OpenShift Routes, run the following commands as the evaluator. For an internal installation, use [private access](#option-private-access) instead.
@@ -111,7 +125,7 @@ make install
 make verify
 ```
 
-Enter your Trial email and use your license ID at the password prompt. This Helm registry login replaces any existing login to `artifacts-self-hosted.qodo.ai` on your workstation. Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model.
+If prompted, enter your Trial email and use your license ID as the password. This Helm registry login replaces any existing login to `artifacts-self-hosted.qodo.ai` on your workstation. Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model.
 
 To install Qodo with its model in one step, run `make deploy` instead of `make install`. It runs [`make test-model`](#test-model-access) and then installs Qodo with the model connected.
 
