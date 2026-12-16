@@ -93,104 +93,31 @@ Install Qodo 7.32.8 with standard images in an OpenShift project, publish it thr
 
 ### Prerequisites
 
-Before you start, you need:
-
-- your Qodo Trial email and license ID
-- the `values.yaml` for your project. [`quickstart/openshift/values.yaml`](quickstart/openshift/values.yaml) is ready for a project named `qodo-eval`. It contains no credentials.
-- Helm 3.8 or later, kubectl 1.25 or later and a browser
-- the `admin` role in a prepared project
-
-A prepared project is an empty, dedicated OpenShift project that meets the [requirements](#requirements). The cluster administrator creates it once:
-
-```bash
-NS=qodo-eval
-EVALUATOR='evaluator-openshift-user'
-kubectl create namespace "$NS"
-kubectl create rolebinding qodo-evaluator --clusterrole=admin --user="$EVALUATOR" -n "$NS"
-kubectl get storageclass   # one class must show (default)
-```
-
-For the Routes default only: if the router uses OpenShift's self-signed default certificate, the cluster administrator also gives Qodo's pods its CA. Skip this step for [private access](#option-private-access), which creates its own `custom-ca-cert` Secret:
-
-```bash
-kubectl get configmap default-ingress-cert -n openshift-config-managed \
-  -o jsonpath='{.data.ca-bundle\.crt}' > router-ca.pem
-kubectl create secret generic custom-ca-cert -n "$NS" --from-file=router-ca.pem
-```
-
-### Installation
-
-1. **Get the values files.** Clone the quickstart and copy the install and model values into a new directory, for example `~/qodo-eval`. Run every later command from that directory.
+Use Git, GNU Make 3.82 or later, Bash and the tools listed in [Requirements](#requirements). macOS includes GNU Make 3.81, which runs each line of a multi-line target separately and breaks `make install`; run `brew install make` and use `gmake` wherever this guide says `make`. Have your Qodo Trial email and license ID ready. Clone the repository and run the following commands from its root with kubectl set to the intended cluster.
 
 ```bash
 git clone https://github.com/rh-ai-quickstart/qodo-code-review-and-governance.git
-mkdir -p ~/qodo-eval
-cp qodo-code-review-and-governance/quickstart/openshift/values.yaml ~/qodo-eval/values.yaml
-cp qodo-code-review-and-governance/quickstart/model/values.yaml ~/qodo-eval/model-values.yaml
-cd ~/qodo-eval
+cd qodo-code-review-and-governance
 ```
 
-2. **Set your context, project and Trial email.**
+If the dedicated `qodo-eval` project and your `admin` role are already set up, skip to [Installation](#installation). Otherwise, the cluster administrator runs `make prepare EVALUATOR=your-openshift-user` once and checks that one StorageClass is marked as default. For Routes with a self-signed router certificate, append `SELF_SIGNED=true` to that command. Private access creates its own `custom-ca-cert` Secret.
+
+### Installation
+
+For OpenShift Routes, run the following commands as the evaluator. For an internal installation, use [private access](#option-private-access) instead.
 
 ```bash
-CTX="$(kubectl config current-context)"
-NS=qodo-eval
-TRIAL_EMAIL='your-trial-email'
+make install
+make verify
 ```
 
-3. **Write your cluster's apps domain into `values.yaml`.** It is the part of the console address after `console-openshift-console.`:
-
-```bash
-APPS_DOMAIN="$(kubectl --context "$CTX" get configmap console-public -n openshift-config-managed \
-  -o jsonpath='{.data.consoleURL}' | sed 's#^https://console-openshift-console\.##')"
-echo "${APPS_DOMAIN:?could not read the apps domain}"
-sed -i.orig "s/CLUSTER_APPS_DOMAIN/$APPS_DOMAIN/g" values.yaml
-```
-
-4. **Install Qodo using Helm.**
-
-```bash
-helm registry login artifacts-self-hosted.qodo.ai --username "$TRIAL_EMAIL"
-
-helm upgrade --install qodo \
-  oci://artifacts-self-hosted.qodo.ai/codium-stack/qodo-onprem/qodo-onprem \
-  --version 7.32.8 --kube-context "$CTX" --namespace "$NS" \
-  -f ./values.yaml --timeout 15m
-```
-
-At the `Password:` prompt, enter your Trial license ID.
-
-5. **Pause the repository sync job.** The hourly sync job always calls the AI gateway, which stays off in this installation. Pause the job until you connect AI:
-
-```bash
-kubectl --context "$CTX" -n "$NS" patch cronjob qodo-sync-installations -p '{"spec":{"suspend":true}}'
-```
-
-6. **Wait for the installation.** Wait until all pods are Ready, all jobs are Complete and all claims are Bound. The first installation takes several minutes.
-
-```bash
-kubectl --context "$CTX" -n "$NS" get pods,jobs,pvc,routes
-```
+Enter your Trial email and use your license ID at the password prompt. This Helm registry login replaces any existing login to `artifacts-self-hosted.qodo.ai` on your workstation. Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model.
 
 #### Sign in
 
-Display the first administrator password, then open the portal at `https://qodo-app-qodo-eval.<apps domain>`:
+Run `make sign-in` in a private terminal to display the initial password, portal URL and username. Open the portal and sign in as `zitadel-admin@zitadel.qodo-auth-qodo-eval.<apps domain>`, or `zitadel-admin@zitadel.qodo-auth.qodo-eval.svc.cluster.local` with private access. Complete any enrollment prompts, then set a new password when Zitadel asks.
 
-```bash
-kubectl --context "$CTX" -n "$NS" get secret qodo-zitadel-secrets \
-  -o jsonpath='{.data.ZITADEL_INITIAL_ADMIN_PASSWORD}' | base64 -d; echo
-echo "https://qodo-app-qodo-eval.$APPS_DOMAIN"
-```
-
-Sign in as `zitadel-admin@zitadel.qodo-auth-qodo-eval.<apps domain>` with the password. Complete any enrollment prompts, then set a new password when Zitadel asks.
-
-Qodo makes no one an administrator automatically. After this first sign-in, promote the account:
-
-```bash
-kubectl --context "$CTX" -n "$NS" exec deploy/qodo-platform -- \
-  python -m modules.auth.scripts.promote_admin_cli \
-  --email admin@qodo-eval.internal --workspace-id onprem-workspace --yes
-```
+Qodo makes no one an administrator automatically. After this first sign-in, run `make promote-admin`.
 
 Reload the portal. If **Account management** does not appear, sign out and sign in again.
 
@@ -202,45 +129,7 @@ Qodo reviews pull requests once a model endpoint is configured.
 
 #### Test model access
 
-Qodo reaches your model from inside the project, through its AI gateway, with the API key in the `qodo-openai` Secret. The model endpoint must serve an OpenAI-compatible API with a chat model that supports tool calls and an embedding model at one base URL, for example a model gateway such as MaaS. You can run this check after [Installation](#installation) step 2, before you install Qodo.
-
-1. **Set the endpoint and store its API key.** Use the HTTPS base URL including `/v1`. If the endpoint needs no key, enter any value:
-
-```bash
-MODEL_BASE_URL='https://your-model-endpoint/v1'
-CHAT_MODEL='your-chat-model'
-EMBEDDING_MODEL='your-embedding-model'
-read -rsp 'Model API key: ' MODEL_API_KEY; echo
-printf '%s' "$MODEL_API_KEY" | kubectl --context "$CTX" -n "$NS" \
-  create secret generic qodo-openai --from-file=OPENAI_API_KEY=/dev/stdin
-unset MODEL_API_KEY
-```
-
-2. **Run the check in the project.** A temporary pod calls the chat model with a tool and asks the embedding model for 2000 and 1024 values, the sizes Qodo stores by default:
-
-```bash
-kubectl --context "$CTX" -n "$NS" run qodo-model-check --rm -i --restart=Never \
-  --image=registry.access.redhat.com/ubi9/ubi-minimal \
-  --env=MODEL_BASE_URL="$MODEL_BASE_URL" --env=CHAT_MODEL="$CHAT_MODEL" \
-  --env=EMBEDDING_MODEL="$EMBEDDING_MODEL" --override-type=strategic \
-  --overrides='{"spec":{"containers":[{"name":"qodo-model-check",
-    "env":[{"name":"MODEL_API_KEY","valueFrom":{"secretKeyRef":{"name":"qodo-openai","key":"OPENAI_API_KEY"}}}],
-    "securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},
-      "runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}}]}}' \
-  -- sh -c '
-set -eu
-url="${MODEL_BASE_URL%/}"
-auth="Authorization: Bearer $MODEL_API_KEY"
-chat=$(curl -fsS --max-time 60 "$url/chat/completions" -H "$auth" -H "Content-Type: application/json" -d "{\"model\":\"$CHAT_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Call the get_status tool.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_status\",\"description\":\"Return the service status.\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}],\"max_tokens\":256}" | tr -d " \n\t")
-case "$chat" in *\"tool_calls\":\[\{*) echo "Chat model: tool call OK" ;; *) echo "Chat model: no tool call in the response"; exit 1 ;; esac
-for dim in 2000 1024; do
-  emb=$(curl -fsS --max-time 60 "$url/embeddings" -H "$auth" -H "Content-Type: application/json" -d "{\"model\":\"$EMBEDDING_MODEL\",\"input\":\"Qodo\",\"dimensions\":$dim}" | tr -d " \n\t")
-  values=${emb#*\"embedding\":\[}; values=${values%%\]*}
-  n=$(( $(printf %s "$values" | tr -cd , | wc -c) + 1 ))
-  [ "$n" -eq "$dim" ] || { echo "Embedding model: returned $n values, not $dim"; exit 1; }
-  echo "Embedding model: $dim values OK"
-done'
-```
+Run `make test-model` from the repository root after the project is prepared. You can do this before installing Qodo. Enter the OpenAI-compatible HTTPS base URL ending in `/v1`, chat and embedding model names, and the chat model’s context window in tokens. The check uses the existing `qodo-openai` Secret or prompts for the API key to create it. If the endpoint needs no key, enter any value.
 
 A working endpoint prints `Chat model: tool call OK` and `Embedding model: 2000 values OK` and `1024 values OK`. If the embedding model cannot return 2000 values, ask Qodo for the embedding dimension settings before you install, because Qodo sizes its database at the first install. After you connect the model, you can also run Qodo's own gateway checks. [Verify model access and application behavior](https://docs.qodo.ai/on-prem/ai-gateway#5-verify-model-access-and-application-behavior)
 
@@ -250,90 +139,30 @@ A working endpoint prints `Chat model: tool call OK` and `Embedding model: 2000 
 
 **Option B: Use a model served by vLLM on OpenShift AI.** Have the model-serving team deploy a chat model with tool calling enabled and an embedding model, and give you one OpenAI-compatible base URL for both.
 
-Both options use [`quickstart/model/values.yaml`](quickstart/model/values.yaml), which you copied to `model-values.yaml` in step 1. It turns on Qodo's AI gateway, starts the review workers and sends every review role to your chat model. For models on separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
-
-1. **Write your models into `model-values.yaml`.** Use the variables from [Test model access](#test-model-access), and set your chat model's context window in tokens:
-
-```bash
-CHAT_CONTEXT_TOKENS=32768
-sed -i.orig -e "s#MODEL_BASE_URL#$MODEL_BASE_URL#g" \
-  -e "s#EMBEDDING_MODEL_NAME#$EMBEDDING_MODEL#g" -e "s#CHAT_MODEL_NAME#$CHAT_MODEL#g" \
-  -e "s#CHAT_CONTEXT_TOKENS#$CHAT_CONTEXT_TOKENS#g" model-values.yaml
-```
-
-2. **Upgrade Qodo with both values files.**
-
-```bash
-helm upgrade qodo \
-  oci://artifacts-self-hosted.qodo.ai/codium-stack/qodo-onprem/qodo-onprem \
-  --version 7.32.8 --kube-context "$CTX" --namespace "$NS" \
-  -f ./values.yaml -f ./model-values.yaml --timeout 15m
-```
-
-3. **Resume the sync job** once the new pods are Ready:
-
-```bash
-kubectl --context "$CTX" -n "$NS" get pods
-kubectl --context "$CTX" -n "$NS" patch cronjob qodo-sync-installations -p '{"spec":{"suspend":false}}'
-```
+After the test passes, run `make connect-model`. It upgrades Qodo with the [model values](deploy/helm/profiles/model/values.yaml) configured by the check, waits for the review workers and resumes sync. For models on separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
 
 #### Option: private access
 
-Use [`quickstart/openshift-private/values.yaml`](quickstart/openshift-private/values.yaml) to keep everything inside the cluster. It creates no Route, needs no DNS record or certificate, and serves Qodo through an HTTPS gateway inside the project with a certificate the installation generates. You reach it through a localhost tunnel. Git providers cannot deliver webhooks to a private installation, so use Routes to review pull requests.
-
-Follow the same installation steps with two changes: in step 1, copy `quickstart/openshift-private/values.yaml` instead, and skip step 3 (the apps domain). Start the tunnel, which listens on 127.0.0.1 only, then display the first administrator password:
+The [private profile](deploy/helm/profiles/openshift-private/values.yaml) creates no Routes. Git providers cannot deliver webhooks to a private installation, so use Routes to review pull requests.
 
 ```bash
-kubectl --context "$CTX" -n "$NS" port-forward --address 127.0.0.1 \
-  service/qodo-private-gateway 8443:443 >/dev/null &
-kubectl --context "$CTX" -n "$NS" get secret qodo-zitadel-secrets \
-  -o jsonpath='{.data.ZITADEL_INITIAL_ADMIN_PASSWORD}' | base64 -d; echo
+make install PROFILE=openshift-private
+make private-access
 ```
 
-Open Chrome with a separate profile. It sends the project hostnames to the tunnel and accepts only this installation's certificate:
-
-```bash
-kubectl --context "$CTX" -n "$NS" get secret qodo-private-tls \
-  -o jsonpath='{.data.tls\.crt}' | base64 -d > qodo-private.crt
-SPKI="$(openssl x509 -in qodo-private.crt -pubkey -noout |
-  openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)"
-CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'   # Linux: google-chrome
-"$CHROME" --user-data-dir="$PWD/chrome-profile" \
-  --host-resolver-rules="MAP *.$NS.svc.cluster.local 127.0.0.1:8443" \
-  --ignore-certificate-errors-spki-list="$SPKI" \
-  "https://qodo-app.$NS.svc.cluster.local"
-```
-
-Sign in as `zitadel-admin@zitadel.qodo-auth.qodo-eval.svc.cluster.local`, set a new password and promote the account as shown in [Sign in](#sign-in). When you finish, close Chrome and stop the tunnel with `kill %1`.
+The second command displays the sign-in details and opens Chrome through a localhost tunnel. Set `CHROME` to your browser executable if it differs from `google-chrome`; on macOS, run `make private-access CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`. After signing in, run `make promote-admin` in a second terminal. Close the separate browser to stop the tunnel.
 
 ### Validating the deployment
 
-1. Check that all pods are Ready, all jobs are Complete, all claims are Bound and, for the Routes default, that the Routes exist:
-
-```bash
-kubectl --context "$CTX" -n "$NS" get pods,jobs,pvc,routes
-```
-
+1. Run `make verify`. Check that all pods are Ready, all jobs are Complete, all claims are Bound and, for the Routes default, that the Routes exist.
 2. Open the portal and sign in as described in [Sign in](#sign-in). **Account management** appears after you promote the first administrator.
 3. With a Git provider and a model connected, open a test pull request in a connected repository. Qodo posts its review on the pull request, and the findings also appear in the portal.
 
 ### Delete
 
-1. Uninstall the Helm release and remove your Qodo registry login, which Helm keeps on your workstation:
-
-```bash
-helm uninstall qodo --kube-context "$CTX" --namespace "$NS"
-helm registry logout artifacts-self-hosted.qodo.ai
-```
-
-2. Helm leaves the persistent volume claims and their data. To remove everything, the cluster administrator deletes the project, which also removes its claims and Secrets:
-
-```bash
-kubectl delete namespace "$NS"
-kubectl get namespace "$NS"   # NotFound once deletion finishes
-```
-
-3. In the Git provider, remove the Qodo integration you added in [Connect your Git provider](#connect-your-git-provider). For the private access option, also delete `chrome-profile` and `qodo-private.crt` from your working directory.
+1. Run `make uninstall` to remove the Helm release and registry login. Persistent volume claims and their data remain.
+2. To delete the dedicated project, including claims and Secrets, the cluster administrator checks the current context and runs `make teardown CONFIRM=delete-qodo-eval`. This selects only `qodo-eval` labeled `quickstart=qodo-eval` by `make prepare`.
+3. Remove the Git integration you added and the generated values and browser profile under `~/qodo-eval`.
 
 ## Repository structure
 
@@ -341,18 +170,19 @@ The licensed Qodo application chart comes from the OCI registry used in the inst
 
 ```text
 .
-├── chart/
-│   ├── Chart.yaml                       # Red Hat quickstart starter chart
-│   ├── values.yaml                      # Starter chart values
-│   └── templates/test-model-access.yaml # Starter chart's Helm test
-├── quickstart/
-│   ├── openshift/values.yaml            # Install values, OpenShift Routes (project qodo-eval)
-│   ├── openshift-private/values.yaml    # Install values, private access (project qodo-eval)
-│   └── model/values.yaml                # Model values, one OpenAI-compatible endpoint
+├── deploy/helm/
+│   ├── Chart.yaml                         # Red Hat quickstart starter chart
+│   ├── values.yaml                        # Starter chart values
+│   ├── templates/test-model-access.yaml   # Starter chart's Helm test
+│   └── profiles/
+│       ├── openshift/values.yaml          # Install values, OpenShift Routes (project qodo-eval)
+│       ├── openshift-private/values.yaml  # Install values, private access (project qodo-eval)
+│       └── model/values.yaml              # Model values, one OpenAI-compatible endpoint
 ├── docs/images/
-│   └── qodo-openshift-architecture.svg  # Webhook, inference, and review flow
-├── LICENSE                              # Apache-2.0, covers this repository's content
-└── README.md                            # Requirements, deployment steps and product video
+│   └── qodo-openshift-architecture.svg    # Webhook, inference, and review flow
+├── LICENSE                                # Apache-2.0, covers this repository's content
+├── Makefile                               # Prepare, install, verify, sign-in and delete targets
+└── README.md                              # Requirements, deployment steps and product video
 ```
 
 This repository's documentation, values files and starter chart are licensed under the Apache License 2.0. Qodo itself is proprietary software, installed from the Qodo registry under your Qodo license terms.
