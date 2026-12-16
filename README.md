@@ -113,6 +113,8 @@ make verify
 
 Enter your Trial email and use your license ID at the password prompt. This Helm registry login replaces any existing login to `artifacts-self-hosted.qodo.ai` on your workstation. Make fills in the apps domain in a copy of the [install values](deploy/helm/profiles/openshift/values.yaml) under `~/qodo-eval`, installs Qodo and pauses hourly repository sync until you connect a model.
 
+To install Qodo with its model in one step, run `make deploy` instead of `make install`. It runs [`make test-model`](#test-model-access) and then installs Qodo with the model connected.
+
 #### Sign in
 
 Run `make sign-in` in a private terminal to display the initial password, portal URL and username. Open the portal and sign in as `zitadel-admin@zitadel.qodo-auth-qodo-eval.<apps domain>`, or `zitadel-admin@zitadel.qodo-auth.qodo-eval.svc.cluster.local` with private access. Complete any enrollment prompts, then set a new password when Zitadel asks.
@@ -129,9 +131,9 @@ Qodo reviews pull requests once a model endpoint is configured.
 
 #### Test model access
 
-Run `make test-model` from the repository root after the project is prepared. You can do this before installing Qodo. Enter the OpenAI-compatible HTTPS base URL ending in `/v1`, chat and embedding model names, and the chat model’s context window in tokens. The check uses the existing `qodo-openai` Secret or prompts for the API key to create it. If the endpoint needs no key, enter any value.
+Run `make test-model` from the repository root after the project is prepared. You can do this before installing Qodo. Enter the OpenAI-compatible HTTPS base URL ending in `/v1`, chat and embedding model names, and the chat model’s context window in tokens. At the embedding dimensions prompt, press Enter if the embedding model accepts the `dimensions` parameter; otherwise enter the fixed number of values it returns, such as `768`. The check uses the existing `qodo-openai` Secret or prompts for the API key to create it. If the endpoint needs no key, enter any value. If the project has a `custom-ca-cert` Secret, the check also trusts its certificates.
 
-A working endpoint prints `Chat model: tool call OK` and `Embedding model: 2000 values OK` and `1024 values OK`. If the embedding model cannot return 2000 values, ask Qodo for the embedding dimension settings before you install, because Qodo sizes its database at the first install. After you connect the model, you can also run Qodo's own gateway checks. [Verify model access and application behavior](https://docs.qodo.ai/on-prem/ai-gateway#5-verify-model-access-and-application-behavior)
+A working endpoint prints `Chat model: tool call OK` and `Embedding model: 2000 values OK` and `1024 values OK`, or the fixed size you entered. Qodo sizes its database at the first install, so run the check before `make install` if you entered a fixed size: the install then includes the model values. After you connect the model, you can also run Qodo's own gateway checks. [Verify model access and application behavior](https://docs.qodo.ai/on-prem/ai-gateway#5-verify-model-access-and-application-behavior)
 
 #### Connect a model
 
@@ -139,7 +141,7 @@ A working endpoint prints `Chat model: tool call OK` and `Embedding model: 2000 
 
 **Option B: Use a model served by vLLM on OpenShift AI.** Have the model-serving team deploy a chat model with tool calling enabled and an embedding model, and give you one OpenAI-compatible base URL for both.
 
-After the test passes, run `make connect-model`. It upgrades Qodo with the [model values](deploy/helm/profiles/model/values.yaml) configured by the check, waits for the review workers and resumes sync. For models on separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
+If you ran the check before installing, `make install` already connected the model. Otherwise, after the test passes, run `make connect-model`. It upgrades Qodo with the [model values](deploy/helm/profiles/model/values.yaml) configured by the check, waits for the review workers and resumes sync. For models on separate endpoints, see [Qodo AI gateway configuration](https://docs.qodo.ai/on-prem/ai-gateway).
 
 #### Option: private access
 
@@ -160,7 +162,7 @@ The second command displays the sign-in details and opens Chrome through a local
 
 ### Delete
 
-1. Run `make uninstall` to remove the Helm release and registry login. Persistent volume claims and their data remain.
+1. Run `make uninstall`, or `make undeploy`, to remove the Helm release and registry login. Persistent volume claims and their data remain.
 2. To delete the dedicated project, including claims and Secrets, the cluster administrator checks the current context and runs `make teardown CONFIRM=delete-qodo-eval`. This selects only `qodo-eval` labeled `quickstart=qodo-eval` by `make prepare`.
 3. Remove the Git integration you added and the generated values and browser profile under `~/qodo-eval`.
 
