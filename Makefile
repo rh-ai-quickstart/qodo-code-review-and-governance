@@ -12,6 +12,8 @@ KUBE := kubectl -n qodo-eval
 HELM_FLAGS := --namespace qodo-eval --version $(VERSION) --timeout 15m --wait
 PROFILE ?= openshift
 CHROME ?= google-chrome
+# Default model endpoint for make test-model: Red Hat's demo MaaS.
+MODEL_BASE_URL ?= https://maas-rhdp.apps.maas.redhatworkshops.io/v1
 
 .PHONY: help lint test prepare deploy install verify sign-in promote-admin test-model connect-model private-access undeploy uninstall teardown
 help:
@@ -79,7 +81,8 @@ promote-admin:
 		--email admin@qodo-eval.internal --workspace-id onprem-workspace --yes
 
 test-model:
-	@read -rp 'Model base URL (https://.../v1): ' MODEL_BASE_URL
+	@read -rp 'Model base URL [$(MODEL_BASE_URL)]: ' MODEL_BASE_URL
+	MODEL_BASE_URL=$${MODEL_BASE_URL:-$(MODEL_BASE_URL)}
 	read -rp 'Chat model: ' CHAT_MODEL
 	read -rp 'Embedding model: ' EMBEDDING_MODEL
 	read -rp 'Chat context window in tokens: ' CHAT_CONTEXT_TOKENS
